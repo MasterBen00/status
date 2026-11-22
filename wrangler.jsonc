@@ -1,0 +1,57 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "status",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "observability": { "enabled": true },
+
+  // Lets a bare `npx wrangler deploy` (e.g. Cloudflare's Git builds) work from a clean
+  // checkout: wrangler runs this first, so the SPA in dist/client always exists.
+  "build": { "command": "npm run build:only" },
+
+  // The Vue SPA. /api/* runs the Worker; every other path is a static asset,
+  // and unknown paths (e.g. /admin) fall back to index.html for the router.
+  "assets": {
+    "directory": "./dist/client",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  // Uptime checks. Every monitor has its own interval (1–60 min); the cron
+  // only decides how often we look for due monitors. 5 min keeps D1 writes
+  // well inside the free tier. Use "* * * * *" for 1-minute checks.
+  "triggers": { "crons": ["*/5 * * * *"] },
+
+  // Monitors, raw checks, daily rollups and incidents.
+  // Run `npx wrangler d1 create status-db` and paste the id here.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "status-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Brute-force protection for the admin login: 5 attempts / minute / IP.
+  "ratelimits": [
+    { "name": "LOGIN_LIMITER", "namespace_id": "4202", "simple": { "limit": 5, "period": 60 } }
+  ],
+
+  "vars": {
+    // Days are bucketed in this IANA time zone (bars, daily uptime).
+    "STATUS_TIMEZONE": "Asia/Dhaka",
+    // Minimum minutes between two "problem" alerts for the same monitor.
+    "ALERT_COOLDOWN_MINUTES": "15",
+    // Public URL, used as a link in alerts.
+    "PUBLIC_URL": "https://status.baniamin.com"
+  }
+
+  // Secrets (never in this file): ADMIN_PASSWORD, SESSION_SECRET, and optionally
+  // TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, ALERT_WEBHOOK_URL.
+  // Locally they come from .dev.vars (see .dev.vars.example).
+
+  // Custom domain (uncomment after the first deploy, or add it in the dashboard):
+  // "routes": [{ "pattern": "status.baniamin.com", "custom_domain": true }]
+}
