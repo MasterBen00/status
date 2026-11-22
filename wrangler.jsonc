@@ -29,7 +29,7 @@
     {
       "binding": "DB",
       "database_name": "status-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "4ed81924-5c4d-4209-80a3-6366112fd703",
       "migrations_dir": "migrations"
     }
   ],
