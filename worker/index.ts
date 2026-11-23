@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import type { MonitorInput } from '../shared/types'
-import { checkMonitor, cleanup, runDueChecks } from './checker'
+import { checkMany, checkMonitor, cleanup, runDueChecks } from './checker'
 import {
   deleteMonitor,
   getMonitor,
@@ -163,7 +163,7 @@ app.post('/api/admin/monitors/:id/check', async (c) => {
 
 app.post('/api/admin/check-all', async (c) => {
   const monitors = (await listMonitors(c.env.DB)).filter((m) => !m.paused)
-  await Promise.allSettled(monitors.map((m) => checkMonitor(c.env, m)))
+  await checkMany(c.env, monitors)
   await purgeStatusCache()
   return c.json({ checked: monitors.length })
 })

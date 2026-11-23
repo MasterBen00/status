@@ -2,6 +2,7 @@ import type { CheckSummary } from '../shared/types'
 import type { IncidentRow, MonitorRow } from './db'
 import { channelsFromEnv, dispatch, type AlertEvent } from './lib/alerts'
 import { describeFetchError, evaluate, type RawResult } from './lib/evaluate'
+import { mapSettled } from './lib/pool'
 import { dailyIncrement, dayKey } from './lib/rollup'
 import { decideTransition, isProblem } from './lib/transitions'
 
@@ -59,10 +60,15 @@ export async function measure(m: MonitorRow): Promise<{ raw: RawResult; state: C
   return { raw, state: ev.state, error: ev.error }
 }
 
-/** Runs one check and records everything: raw check, daily rollup, incident, alert, monitor state. */
-export async function checkMonitor(env: Env, m: MonitorRow): Promise<CheckSummary> {
+/**
+ * Runs one check and records everything: raw check, daily rollup, incident, alert, monitor state.
+ * `dueAt` (the cron tick) is stored as last_checked_at so a check that had to wait for a free
+ * connection slot doesn't push the monitor past the next tick's isDue() window.
+ */
+export async function checkMonitor(env: Env, m: MonitorRow, dueAt?: number): Promise<CheckSummary> {
   const db = env.DB
   const startedAt = Date.now()
+  const checkedAt = dueAt != null ? Math.min(dueAt, startedAt) : startedAt
   const { raw, state, error } = await measure(m)
   const now = Date.now()
   const summary: CheckSummary = {
@@ -149,7 +155,7 @@ export async function checkMonitor(env: Env, m: MonitorRow): Promise<CheckSummar
            state = ?, last_checked_at = ?, last_alert_at = ?, last_alert_state = ?
          WHERE id = ?`,
       )
-      .bind(state, startedAt, state, startedAt, alertAt, alertState, m.id),
+      .bind(state, startedAt, state, checkedAt, alertAt, alertState, m.id),
   )
   await db.batch(stmts)
   if (isProblem(state)) console.log(`[check] ${m.name}: ${state} — ${error}`)
@@ -163,14 +169,27 @@ export function isDue(m: MonitorRow, now: number): boolean {
   return now - m.last_checked_at >= m.interval_minutes * 60_000 - 30_000
 }
 
-/** Cron entry point: check every due monitor in parallel. */
+/**
+ * A Worker invocation can only have 6 outbound connections open; further fetch() calls queue
+ * silently while their timeout clock is already running. Checking dozens of monitors at once
+ * therefore inflated response times (false "degraded") and could time out healthy sites
+ * (false "down") whenever one site hung. Keep below that limit, leaving room for alert posts.
+ */
+export const CHECK_CONCURRENCY = 4
+
+/** Check monitors with bounded concurrency, logging (not throwing) per-monitor failures. */
+export async function checkMany(env: Env, monitors: MonitorRow[], dueAt?: number): Promise<void> {
+  const settled = await mapSettled(monitors, CHECK_CONCURRENCY, (m) => checkMonitor(env, m, dueAt))
+  settled.forEach((s, i) => {
+    if (s.status === 'rejected') console.error(`[check] ${monitors[i].name} failed to record`, s.reason)
+  })
+}
+
+/** Cron entry point: check every due monitor. */
 export async function runDueChecks(env: Env, now: number): Promise<number> {
   const { results } = await env.DB.prepare('SELECT * FROM monitors WHERE paused = 0').all<MonitorRow>()
   const due = results.filter((m) => isDue(m, now))
-  const settled = await Promise.allSettled(due.map((m) => checkMonitor(env, m)))
-  settled.forEach((s, i) => {
-    if (s.status === 'rejected') console.error(`[check] ${due[i].name} failed to record`, s.reason)
-  })
+  await checkMany(env, due, now)
   return due.length
 }
 

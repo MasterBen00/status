@@ -41,7 +41,7 @@ in D1. There is no separate backend.
  browser ──────► │ static assets (Vue SPA, dist/client)      ← everything except /api/* │
                  │ Hono router  /api/status        (public, edge-cached 60 s)           │
                  │              /api/admin/*       (session cookie)                     │
- Cron Trigger ─► │ scheduled()  → runDueChecks → fetch each due monitor in parallel     │
+ Cron Trigger ─► │ scheduled()  → runDueChecks → fetch due monitors, 4 at a time        │
   */5 * * * *    │                → checks / daily / incidents / monitors  (D1)         │
                  │                → alerts (Telegram, webhook) on state change          │
                  └──────────────────────────────────────────────────────────────────────┘
@@ -72,7 +72,7 @@ severity and cause.
 
 **Free-plan budget**: 6 monitors every 5 min is 1,728 checks a day, or roughly 7k D1 row writes a day
 (the limit is 100k). `/api/status` is cached at the edge for 60 s, and the cron and admin actions purge
-that cache. One cron run uses 6 subrequests (the limit is 50) and very little CPU, because waiting on the network doesn't count as CPU time.
+that cache. One cron run uses one subrequest per due monitor, plus retries and alerts (the free-plan limit is 50), and runs at most 4 checks at a time because a Worker can only hold 6 connections open. It uses very little CPU, because waiting on the network doesn't count as CPU time.
 
 ## Same-zone checks (tools, present, drop on baniamin.com)
 
