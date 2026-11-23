@@ -163,9 +163,9 @@ app.post('/api/admin/monitors/:id/check', async (c) => {
 
 app.post('/api/admin/check-all', async (c) => {
   const monitors = (await listMonitors(c.env.DB)).filter((m) => !m.paused)
-  await checkMany(c.env, monitors)
+  const { checked, deferred } = await checkMany(c.env, monitors)
   await purgeStatusCache()
-  return c.json({ checked: monitors.length })
+  return c.json({ checked, deferred })
 })
 
 app.post('/api/admin/test-alert', async (c) => {
@@ -193,10 +193,10 @@ export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil(
       (async () => {
-        const checked = await runDueChecks(env, controller.scheduledTime)
+        const { checked, deferred } = await runDueChecks(env, controller.scheduledTime)
         await cleanup(env, Date.now())
         await purgeStatusCache()
-        console.log(`[cron] checked ${checked} monitor(s)`)
+        console.log(`[cron] checked ${checked} monitor(s), deferred ${deferred} to the next run`)
       })(),
     )
   },

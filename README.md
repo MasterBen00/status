@@ -194,6 +194,7 @@ Secrets aren't part of the build. Set them once, as in step 4.
 | `STATUS_TIMEZONE` | `Asia/Dhaka` | IANA zone used for daily buckets |
 | `ALERT_COOLDOWN_MINUTES` | `15` | minimum gap after any alert before the next problem alert for the same monitor |
 | `PUBLIC_URL` | `https://status.baniamin.com` | linked from alerts |
+| `SUBREQUEST_BUDGET` | `45` | outbound fetches allowed per cron run (each check attempt, retry, redirect hop and alert). Workers Free caps an invocation at 50 subrequests; monitors that don't fit are deferred to the next run (most overdue first, never marked down). Raise it on Workers Paid |
 
 Secrets: `ADMIN_PASSWORD`, `SESSION_SECRET` (both required for `/admin`), and the optional
 `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` and `ALERT_WEBHOOK_URL`.

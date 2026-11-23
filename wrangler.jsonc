@@ -45,7 +45,11 @@
     // Minimum minutes between two "problem" alerts for the same monitor.
     "ALERT_COOLDOWN_MINUTES": "15",
     // Public URL, used as a link in alerts.
-    "PUBLIC_URL": "https://status.baniamin.com"
+    "PUBLIC_URL": "https://status.baniamin.com",
+    // Max outbound fetches (checks, retries, redirect hops, alerts) per cron run. Workers Free
+    // allows 50 per invocation; monitors that don't fit wait for the next run, most overdue first.
+    // On Workers Paid the limit is much higher, so this can be raised (e.g. "500").
+    "SUBREQUEST_BUDGET": "45"
   }
 
   // Secrets (never in this file): ADMIN_PASSWORD, SESSION_SECRET, and optionally
