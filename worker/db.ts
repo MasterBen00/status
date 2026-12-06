@@ -31,6 +31,7 @@ export interface CheckRow {
   response_ms: number | null
   ttfb_ms: number | null
   error: string | null
+  planned: number
 }
 
 export interface IncidentRow {
@@ -49,6 +50,7 @@ export const toCheckSummary = (r: CheckRow): CheckSummary => ({
   responseMs: r.response_ms,
   ttfbMs: r.ttfb_ms,
   error: r.error,
+  planned: !!r.planned,
 })
 
 export const toAdminMonitor = (m: MonitorRow, last: CheckRow | null): AdminMonitor => ({

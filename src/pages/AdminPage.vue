@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import type { AdminMonitor, CheckSummary, MonitorInput } from '../../shared/types'
 import { formatMs } from '../../shared/format'
 import MonitorForm from '../components/MonitorForm.vue'
+import OperationsPanel from '../components/OperationsPanel.vue'
 import { ApiError, api } from '../lib/api'
 import { STATE_BG, STATE_LABEL, STATE_TEXT, formatDateTime, timeAgo } from '../lib/ui'
 
@@ -273,7 +274,7 @@ async function showHistory(m: AdminMonitor, keepOpen = false) {
                 <tbody class="divide-y divide-line border-t border-line">
                   <tr v-for="c in history.checks" :key="c.ts">
                     <td class="px-3 py-2 whitespace-nowrap">{{ formatDateTime(c.ts) }}</td>
-                    <td class="px-3 py-2" :class="STATE_TEXT[c.state]">{{ c.state }}</td>
+                    <td class="px-3 py-2" :class="STATE_TEXT[c.state]">{{ c.state }}<span v-if="c.planned" class="ml-1 text-faint">· planned</span></td>
                     <td class="px-3 py-2">{{ c.httpStatus ?? '—' }}</td>
                     <td class="px-3 py-2 text-right whitespace-nowrap">{{ formatMs(c.ttfbMs) }}</td>
                     <td class="px-3 py-2 text-right whitespace-nowrap">{{ formatMs(c.responseMs) }}</td>
@@ -289,6 +290,7 @@ async function showHistory(m: AdminMonitor, keepOpen = false) {
           <li v-if="!monitors.length" class="px-7 py-10 text-center text-muted">No monitors yet. Add one above.</li>
         </ul>
       </section>
+      <OperationsPanel :monitors="monitors" @unauthorized="phase = 'login'" />
     </template>
 
     <div v-else class="h-40 animate-pulse rounded-[28px] bg-surface/60" />

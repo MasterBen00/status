@@ -1,4 +1,4 @@
-import type { DayState, MonitorState, OverallState } from '../../shared/types'
+import type { DayState, MaintenanceWindow, MonitorState, OverallState } from '../../shared/types'
 
 export const STATE_LABEL: Record<MonitorState, string> = {
   up: 'Operational',
@@ -11,6 +11,7 @@ export const OVERALL_LABEL: Record<OverallState, string> = {
   operational: 'All systems operational',
   degraded: 'Degraded performance',
   outage: 'Service outage',
+  maintenance: 'Scheduled maintenance in progress',
   unknown: 'Waiting for the first checks',
 }
 
@@ -44,6 +45,12 @@ export function timeAgo(ts: number | null, now = Date.now()): string {
 
 export function formatDateTime(ts: number): string {
   return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(ts)
+}
+
+export function maintenanceLabel(window: MaintenanceWindow, now: number): string {
+  if (window.cancelledAt != null) return window.cancelledAt <= window.startsAt ? 'Cancelled' : 'Ended early'
+  if (now < window.startsAt) return 'Scheduled'
+  return now < window.endsAt ? 'In progress' : 'Completed'
 }
 
 export function formatDay(day: string): string {

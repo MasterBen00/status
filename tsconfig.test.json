@@ -10,5 +10,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["test/**/*.ts", "worker/lib/**/*.ts", "shared/**/*.ts"]
+  "include": ["test/**/*.ts", "worker/lib/**/*.ts", "shared/**/*.ts"],
+  "exclude": ["test/operations.test.ts"]
 }

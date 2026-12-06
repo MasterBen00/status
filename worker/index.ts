@@ -18,6 +18,7 @@ import { channelsFromEnv, dispatch } from './lib/alerts'
 import { checkPassword, createSession, verifySession } from './lib/session'
 import { validateMonitor } from './lib/validate'
 import { buildStatus } from './status'
+import { addIncidentUpdate, scheduleMaintenance, validateMaintenance } from './operations'
 
 type AppEnv = { Bindings: Env }
 const app = new Hono<AppEnv>()
@@ -107,6 +108,35 @@ const idParam = (c: Context<AppEnv>) => {
   const id = Number(c.req.param('id'))
   return Number.isInteger(id) && id > 0 ? id : null
 }
+
+app.post('/api/admin/incidents/:id/updates', async (c) => {
+  const id = idParam(c)
+  if (!id) return c.json({ error: 'Incident not found.' }, 404)
+  const result = await addIncidentUpdate(c.env.DB, id, await c.req.json().catch(() => null), Date.now())
+  if ('error' in result) return c.json({ error: result.error }, result.status)
+  await purgeStatusCache()
+  return c.json({ id: result.id }, 201)
+})
+
+app.post('/api/admin/maintenance', async (c) => {
+  const parsed = validateMaintenance(await c.req.json().catch(() => null), Date.now())
+  if ('error' in parsed) return c.json({ error: parsed.error }, 400)
+  const row = await scheduleMaintenance(c.env.DB, parsed.value)
+  if (!row) return c.json({ error: 'Monitor not found.' }, 404)
+  await purgeStatusCache()
+  return c.json({ id: row.id }, 201)
+})
+
+app.post('/api/admin/maintenance/:id/cancel', async (c) => {
+  const id = idParam(c)
+  if (!id) return c.json({ error: 'Maintenance window not found.' }, 404)
+  const now = Date.now()
+  const result = await c.env.DB.prepare('UPDATE maintenance_windows SET cancelled_at = ? WHERE id = ? AND cancelled_at IS NULL AND ends_at > ?')
+    .bind(now, id, now).run()
+  if (!result.meta.changes) return c.json({ error: 'This window is no longer scheduled or active.' }, 409)
+  await purgeStatusCache()
+  return c.json({ ok: true })
+})
 
 app.get('/api/admin/monitors', async (c) => {
   const [monitors, last] = await Promise.all([listMonitors(c.env.DB), latestChecks(c.env.DB)])

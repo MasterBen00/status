@@ -5,6 +5,7 @@ import { budgetLimit, byMostOverdue, OutOfBudget, runBudgeted, SubrequestBudget,
 import { describeFetchError, evaluate, type RawResult } from './lib/evaluate'
 import { dailyIncrement, dayKey } from './lib/rollup'
 import { decideTransition, isProblem } from './lib/transitions'
+import { overlapsMaintenance } from './operations'
 
 const USER_AGENT = 'BaniaminStatus/1.0 (+https://status.baniamin.com)'
 const RETRY_DELAY_MS = 2000
@@ -97,6 +98,7 @@ export async function checkMonitor(
   const checkedAt = dueAt != null ? Math.min(dueAt, startedAt) : startedAt
   const { raw, state, error } = await measure(m, lease.check)
   const now = Date.now()
+  const planned = await overlapsMaintenance(db, m.id, startedAt, now)
   const summary: CheckSummary = {
     ts: startedAt,
     state,
@@ -104,6 +106,14 @@ export async function checkMonitor(
     responseMs: raw.responseMs,
     ttfbMs: raw.ttfbMs,
     error,
+    planned,
+  }
+
+  const result = db.prepare('INSERT INTO checks (monitor_id, ts, state, http_status, response_ms, ttfb_ms, error, planned) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(m.id, startedAt, state, raw.httpStatus, raw.responseMs, raw.ttfbMs, error, planned ? 1 : 0)
+  if (planned) {
+    await db.batch([result, db.prepare('UPDATE monitors SET last_checked_at = max(COALESCE(last_checked_at, ?), ?) WHERE id = ?').bind(checkedAt, checkedAt, m.id)])
+    return summary
   }
 
   const open = await db
@@ -123,9 +133,7 @@ export async function checkMonitor(
 
   const inc = dailyIncrement(state, raw.responseMs)
   const stmts: D1PreparedStatement[] = [
-    db
-      .prepare('INSERT INTO checks (monitor_id, ts, state, http_status, response_ms, ttfb_ms, error) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .bind(m.id, startedAt, state, raw.httpStatus, raw.responseMs, raw.ttfbMs, error),
+    result,
     db
       .prepare(
         `INSERT INTO daily (monitor_id, day, total, up, degraded, down, response_sum, response_count, worst)
@@ -244,5 +252,6 @@ export async function cleanup(env: Env, now: number): Promise<void> {
     env.DB.prepare('DELETE FROM checks WHERE ts < ?').bind(now - RAW_RETENTION_MS),
     env.DB.prepare('DELETE FROM daily WHERE day < ?').bind(oldestDay),
     env.DB.prepare('DELETE FROM incidents WHERE ended_at IS NOT NULL AND ended_at < ?').bind(now - INCIDENT_RETENTION_MS),
+    env.DB.prepare('DELETE FROM maintenance_windows WHERE ends_at < ?').bind(now - INCIDENT_RETENTION_MS),
   ])
 }

@@ -11,6 +11,7 @@ import {
   type DailyRow,
 } from './lib/rollup'
 import { overallState } from './lib/transitions'
+import { activeMaintenanceIds, listMaintenance, updatesFor } from './operations'
 
 const DAYS = 90
 const SPARK_BUCKET_MS = 20 * 60_000 // 72 buckets = last 24 h
@@ -24,15 +25,16 @@ const hostOf = (url: string) => {
   }
 }
 
-/** Everything the public page needs, in five queries. */
+/** Everything the public page needs. */
 export async function buildStatus(env: Env, now = Date.now()): Promise<StatusPayload> {
   const db = env.DB
   const tz = env.STATUS_TIMEZONE || 'UTC'
   const days = lastDays(dayKey(now, tz), DAYS)
   const firstBucket = Math.floor(now / SPARK_BUCKET_MS) - SPARK_BUCKETS + 1
   const sparkFrom = firstBucket * SPARK_BUCKET_MS
+  const dayCutoff = now - 86_400_000
 
-  const [monitors, daily, buckets, last, incidents, incidentStarts] = await Promise.all([
+  const [monitors, daily, buckets, last, incidents, incidentStarts, planned, maintenance] = await Promise.all([
     listMonitors(db),
     db.prepare('SELECT * FROM daily WHERE day >= ?').bind(days[0]).all<DailyRow>(),
     db
@@ -41,14 +43,17 @@ export async function buildStatus(env: Env, now = Date.now()): Promise<StatusPay
            sum(state = 'down') AS down,
            avg(CASE WHEN state != 'down' THEN response_ms END) AS avg_ms,
            max(CASE state WHEN 'down' THEN 2 WHEN 'degraded' THEN 1 ELSE 0 END) AS worst
-         FROM checks WHERE ts >= ? GROUP BY monitor_id, bucket`,
+         FROM checks WHERE ts BETWEEN ? AND ? AND planned = 0 GROUP BY monitor_id, bucket`,
       )
-      .bind(sparkFrom)
+      .bind(sparkFrom, now)
       .all<BucketRow & { monitor_id: number }>(),
     db
-      .prepare('SELECT monitor_id, response_ms, max(ts) AS ts FROM checks WHERE ts >= ? GROUP BY monitor_id')
-      .bind(now - 86_400_000)
-      .all<{ monitor_id: number; response_ms: number | null }>(),
+      .prepare(
+        `SELECT monitor_id, response_ms, max(ts) AS ts, count(*) AS total, sum(state = 'down') AS down
+         FROM checks WHERE ts BETWEEN ? AND ? AND planned = 0 GROUP BY monitor_id`,
+      )
+      .bind(dayCutoff, now)
+      .all<{ monitor_id: number; response_ms: number | null; total: number; down: number }>(),
     db
       .prepare(
         `SELECT i.*, m.name AS monitor_name FROM incidents i JOIN monitors m ON m.id = i.monitor_id
@@ -59,7 +64,10 @@ export async function buildStatus(env: Env, now = Date.now()): Promise<StatusPay
       .prepare('SELECT monitor_id, started_at FROM incidents WHERE started_at >= ?')
       .bind(Date.parse(`${days[0]}T00:00:00Z`) - 86_400_000)
       .all<{ monitor_id: number; started_at: number }>(),
+    activeMaintenanceIds(db, now),
+    listMaintenance(db, now),
   ])
+  const updates = await updatesFor(db, incidents.results.map((incident) => incident.id))
 
   const group = <T extends { monitor_id?: number }>(rows: T[]) => {
     const map = new Map<number, T[]>()
@@ -73,7 +81,7 @@ export async function buildStatus(env: Env, now = Date.now()): Promise<StatusPay
   }
   const dailyBy = group(daily.results)
   const bucketsBy = group(buckets.results)
-  const lastBy = new Map(last.results.map((r) => [r.monitor_id, r.response_ms]))
+  const lastBy = new Map(last.results.map((r) => [r.monitor_id, r]))
   const incidentDaysBy = new Map<number, string[]>()
   for (const r of incidentStarts.results) {
     const list = incidentDaysBy.get(r.monitor_id) ?? []
@@ -84,8 +92,7 @@ export async function buildStatus(env: Env, now = Date.now()): Promise<StatusPay
   const publicMonitors: PublicMonitor[] = monitors.map((m) => {
     const rows = dailyBy.get(m.id) ?? []
     const b = bucketsBy.get(m.id) ?? []
-    const total24 = b.reduce((n, r) => n + r.total, 0)
-    const down24 = b.reduce((n, r) => n + r.down, 0)
+    const lastDay = lastBy.get(m.id)
     return {
       id: m.id,
       name: m.name,
@@ -93,11 +100,12 @@ export async function buildStatus(env: Env, now = Date.now()): Promise<StatusPay
       url: m.url,
       state: m.paused ? 'unknown' : m.state,
       paused: !!m.paused,
+      maintenance: planned.has(m.id),
       lastCheckedAt: m.last_checked_at,
-      lastResponseMs: lastBy.get(m.id) ?? null,
+      lastResponseMs: lastDay?.response_ms ?? null,
       slowMs: m.slow_ms,
       uptime: {
-        d1: uptimePct(total24, down24),
+        d1: lastDay ? uptimePct(lastDay.total, lastDay.down) : null,
         d7: uptimeOverDays(rows, days.slice(-7)),
         d30: uptimeOverDays(rows, days.slice(-30)),
       },
@@ -115,13 +123,16 @@ export async function buildStatus(env: Env, now = Date.now()): Promise<StatusPay
     endedAt: i.ended_at,
     durationMs: (i.ended_at ?? now) - i.started_at,
     cause: i.cause,
+    updates: updates.get(i.id) ?? [],
   }))
 
+  const detected = overallState(monitors.filter((m) => !m.paused).map((m) => m.state))
   return {
     generatedAt: now,
     timezone: tz,
-    overall: overallState(monitors.filter((m) => !m.paused).map((m) => m.state)),
+    overall: planned.size && (detected === 'operational' || detected === 'unknown') ? 'maintenance' : detected,
     monitors: publicMonitors,
     incidents: publicIncidents,
+    maintenance,
   }
 }

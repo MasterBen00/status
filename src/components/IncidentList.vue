@@ -28,7 +28,7 @@ defineProps<{ incidents: PublicIncident[]; now: number }>()
 
     <ol v-else class="divide-y divide-line">
       <li v-for="i in incidents" :key="i.id" class="flex gap-4 px-5 py-4 sm:px-7">
-        <span class="mt-1.5 size-2.5 shrink-0 rounded-full" :class="STATE_BG[i.endedAt ? i.severity : i.severity]" />
+        <span class="mt-1.5 size-2.5 shrink-0 rounded-full" :class="STATE_BG[i.severity]" />
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span class="font-medium">{{ i.monitorName }}</span>
@@ -45,6 +45,12 @@ defineProps<{ incidents: PublicIncident[]; now: number }>()
             <template v-if="i.endedAt"> → {{ formatDateTime(i.endedAt) }}</template>
             · {{ i.endedAt ? 'lasted' : 'for' }} {{ formatDuration(i.endedAt ? i.durationMs : now - i.startedAt) }}
           </p>
+          <ol v-if="i.updates?.length" class="mt-3 space-y-3 border-l border-line pl-3" aria-label="Incident updates">
+            <li v-for="update in i.updates" :key="update.id">
+              <p class="flex flex-wrap gap-x-2 font-mono text-xs text-faint"><span class="font-semibold text-muted capitalize">{{ update.phase }}</span><time :datetime="new Date(update.postedAt).toISOString()">{{ formatDateTime(update.postedAt) }}</time></p>
+              <p class="mt-1 whitespace-pre-wrap break-words text-sm text-muted">{{ update.message }}</p>
+            </li>
+          </ol>
         </div>
       </li>
     </ol>

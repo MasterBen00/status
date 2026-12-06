@@ -1,4 +1,4 @@
-import type { AdminMonitor, CheckSummary, MonitorInput, StatusPayload } from '../../shared/types'
+import type { AdminMonitor, CheckSummary, IncidentPhase, MaintenanceInput, MonitorInput, StatusPayload } from '../../shared/types'
 
 export class ApiError extends Error {
   constructor(
@@ -25,6 +25,9 @@ const post = <T>(path: string, body: unknown = {}) => request<T>(path, { method:
 
 export const api = {
   status: () => request<StatusPayload>('/api/status'),
+  postIncidentUpdate: (id: number, phase: IncidentPhase, message: string) => post<{ id: number }>(`/api/admin/incidents/${id}/updates`, { phase, message }),
+  scheduleMaintenance: (window: MaintenanceInput) => post<{ id: number }>('/api/admin/maintenance', window),
+  cancelMaintenance: (id: number) => post<{ ok: true }>(`/api/admin/maintenance/${id}/cancel`),
   session: () => request<{ configured: boolean; authenticated: boolean }>('/api/admin/session'),
   login: (password: string) => post<{ ok: true }>('/api/admin/login', { password }),
   logout: () => post<{ ok: true }>('/api/admin/logout'),

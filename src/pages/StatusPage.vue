@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { StatusPayload } from '../../shared/types'
 import IncidentList from '../components/IncidentList.vue'
+import MaintenanceList from '../components/MaintenanceList.vue'
 import MonitorRow from '../components/MonitorRow.vue'
 import { api } from '../lib/api'
 import { OVERALL_LABEL, timeAgo } from '../lib/ui'
@@ -45,7 +46,7 @@ onBeforeUnmount(() => {
 const overall = computed(() => data.value?.overall ?? 'unknown')
 const counts = computed(() => {
   const c = { up: 0, degraded: 0, down: 0 }
-  for (const m of data.value?.monitors ?? []) if (!m.paused && m.state !== 'unknown') c[m.state]++
+  for (const m of data.value?.monitors ?? []) if (!m.paused && m.state !== 'unknown' && (!m.maintenance || m.state !== 'up')) c[m.state]++
   return c
 })
 const ongoing = computed(() => data.value?.incidents.filter((i) => !i.endedAt) ?? [])
@@ -56,6 +57,7 @@ const tone = computed(
       operational: { dot: 'bg-up', text: 'text-ok', glow: 'rgb(163 230 53 / 0.18)' },
       degraded: { dot: 'bg-degraded', text: 'text-warn', glow: 'rgb(245 158 11 / 0.2)' },
       outage: { dot: 'bg-down', text: 'text-danger', glow: 'rgb(251 113 133 / 0.22)' },
+      maintenance: { dot: 'bg-signal', text: 'text-muted', glow: 'rgb(124 108 255 / 0.18)' },
       unknown: { dot: 'bg-faint', text: 'text-muted', glow: 'rgb(124 108 255 / 0.18)' },
     })[overall.value],
 )
@@ -88,6 +90,7 @@ const tone = computed(
           {{ ongoing.length === 1 ? 'is' : 'are' }} having trouble right now. We're on it.
         </template>
         <template v-else-if="overall === 'operational'">Every service responded normally on its last check.</template>
+        <template v-else-if="overall === 'maintenance'">Services with scheduled work are listed below.</template>
         <template v-else>Live uptime of baniamin.com and its apps.</template>
       </p>
       <div v-if="data" class="mt-6 flex flex-wrap items-center gap-2">
@@ -103,6 +106,13 @@ const tone = computed(
     <p v-if="error" class="card px-6 py-4 text-sm text-danger" role="alert">
       Couldn't load the status ({{ error }}). Retrying automatically.
     </p>
+
+    <section v-if="data?.maintenance?.length" class="card overflow-hidden" aria-labelledby="maintenance-heading">
+      <header class="border-b border-line px-5 py-4 sm:px-7">
+        <h2 id="maintenance-heading" class="font-display text-xl font-semibold tracking-tight">Maintenance</h2>
+      </header>
+      <MaintenanceList :windows="data.maintenance" :now="now" />
+    </section>
 
     <!-- Monitors -->
     <section v-if="data" class="card rise overflow-visible" style="animation-delay: 60ms">

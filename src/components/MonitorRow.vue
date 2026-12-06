@@ -41,7 +41,7 @@ defineProps<{ monitor: PublicMonitor; now: number }>()
         <span
           class="chip shrink-0"
           :class="monitor.paused ? '' : STATE_TEXT[monitor.state]"
-        >{{ monitor.paused ? 'Paused' : STATE_LABEL[monitor.state] }}</span>
+        >{{ monitor.paused ? 'Paused' : monitor.maintenance && monitor.state !== 'down' && monitor.state !== 'degraded' ? 'Maintenance' : STATE_LABEL[monitor.state] }}</span>
       </div>
     </div>
 

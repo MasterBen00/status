@@ -2,7 +2,7 @@
 
 export type CheckState = 'up' | 'degraded' | 'down'
 export type MonitorState = CheckState | 'unknown'
-export type OverallState = 'operational' | 'degraded' | 'outage' | 'unknown'
+export type OverallState = 'operational' | 'degraded' | 'outage' | 'maintenance' | 'unknown'
 export type DayState = CheckState | 'nodata'
 
 export interface DayBar {
@@ -27,6 +27,7 @@ export interface PublicMonitor {
   url: string
   state: MonitorState
   paused: boolean
+  maintenance: boolean
   lastCheckedAt: number | null
   lastResponseMs: number | null
   slowMs: number
@@ -44,6 +45,31 @@ export interface PublicIncident {
   endedAt: number | null
   durationMs: number
   cause: string | null
+  updates: IncidentUpdate[]
+}
+
+export const INCIDENT_PHASES = ['investigating', 'identified', 'monitoring', 'resolved'] as const
+export type IncidentPhase = typeof INCIDENT_PHASES[number]
+
+export interface IncidentUpdate {
+  id: number
+  postedAt: number
+  phase: IncidentPhase
+  message: string
+}
+
+export interface MaintenanceInput {
+  monitorId: number
+  title: string
+  message: string | null
+  startsAt: number
+  endsAt: number
+}
+
+export interface MaintenanceWindow extends MaintenanceInput {
+  id: number
+  monitorName: string
+  cancelledAt: number | null
 }
 
 export interface StatusPayload {
@@ -52,6 +78,7 @@ export interface StatusPayload {
   overall: OverallState
   monitors: PublicMonitor[]
   incidents: PublicIncident[]
+  maintenance: MaintenanceWindow[]
 }
 
 /** Editable monitor fields (admin form). */
@@ -84,4 +111,5 @@ export interface CheckSummary {
   responseMs: number | null
   ttfbMs: number | null
   error: string | null
+  planned?: boolean
 }
