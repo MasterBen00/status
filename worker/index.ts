@@ -16,8 +16,9 @@ import {
 } from './db'
 import { channelsFromEnv, dispatch } from './lib/alerts'
 import { checkPassword, createSession, verifySession } from './lib/session'
+import { incidentFeed } from './lib/incident-feed'
 import { validateMonitor } from './lib/validate'
-import { buildStatus } from './status'
+import { buildStatus, publicIncidents } from './status'
 import { addIncidentUpdate, scheduleMaintenance, validateMaintenance } from './operations'
 
 type AppEnv = { Bindings: Env }
@@ -57,6 +58,14 @@ app.get('/api/status', async (c) => {
     c.executionCtx.waitUntil(cache.put(STATUS_CACHE_KEY, toCache))
   }
   return new Response(body, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-cache': 'MISS' } })
+})
+
+app.get('/api/incidents.rss', async (c) => {
+  const incidents = await publicIncidents(c.env.DB)
+  const origin = c.env.PUBLIC_URL || new URL(c.req.url).origin
+  return new Response(incidentFeed(incidents, origin), {
+    headers: { 'Content-Type': 'application/rss+xml; charset=utf-8', 'Cache-Control': 'public, max-age=60' },
+  })
 })
 
 // ---- Admin auth ---------------------------------------------------------

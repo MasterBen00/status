@@ -7,13 +7,16 @@ defineProps<{ incidents: PublicIncident[]; now: number }>()
 </script>
 
 <template>
-  <section class="card overflow-hidden">
+  <section id="incidents" class="card overflow-hidden">
     <header class="flex items-center justify-between gap-3 border-b border-line px-5 py-4 sm:px-7">
       <div>
         <p class="eyebrow">History</p>
         <h2 class="mt-1 font-display text-xl font-semibold tracking-tight">Incidents</h2>
       </div>
-      <span class="chip">{{ incidents.length ? `Last ${incidents.length}` : 'None' }}</span>
+      <div class="flex items-center gap-2">
+        <span class="chip">{{ incidents.length ? `Last ${incidents.length}` : 'None' }}</span>
+        <a href="/api/incidents.rss" class="btn btn-ghost btn-sm" aria-label="Subscribe to incidents by RSS">RSS</a>
+      </div>
     </header>
 
     <div v-if="!incidents.length" class="flex flex-col items-center gap-2 px-6 py-12 text-center">

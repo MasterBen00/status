@@ -25,6 +25,25 @@ const hostOf = (url: string) => {
   }
 }
 
+export async function publicIncidents(db: D1Database, now = Date.now()): Promise<PublicIncident[]> {
+  const { results } = await db.prepare(
+    `SELECT i.*, m.name AS monitor_name FROM incidents i JOIN monitors m ON m.id = i.monitor_id
+     ORDER BY (i.ended_at IS NULL) DESC, i.started_at DESC LIMIT 25`,
+  ).all<IncidentRow & { monitor_name: string }>()
+  const updates = await updatesFor(db, results.map((incident) => incident.id))
+  return results.map((i) => ({
+    id: i.id,
+    monitorId: i.monitor_id,
+    monitorName: i.monitor_name,
+    severity: i.severity,
+    startedAt: i.started_at,
+    endedAt: i.ended_at,
+    durationMs: (i.ended_at ?? now) - i.started_at,
+    cause: i.cause,
+    updates: updates.get(i.id) ?? [],
+  }))
+}
+
 /** Everything the public page needs. */
 export async function buildStatus(env: Env, now = Date.now()): Promise<StatusPayload> {
   const db = env.DB
@@ -54,12 +73,7 @@ export async function buildStatus(env: Env, now = Date.now()): Promise<StatusPay
       )
       .bind(dayCutoff, now)
       .all<{ monitor_id: number; response_ms: number | null; total: number; down: number }>(),
-    db
-      .prepare(
-        `SELECT i.*, m.name AS monitor_name FROM incidents i JOIN monitors m ON m.id = i.monitor_id
-         ORDER BY (i.ended_at IS NULL) DESC, i.started_at DESC LIMIT 25`,
-      )
-      .all<IncidentRow & { monitor_name: string }>(),
+    publicIncidents(db, now),
     db
       .prepare('SELECT monitor_id, started_at FROM incidents WHERE started_at >= ?')
       .bind(Date.parse(`${days[0]}T00:00:00Z`) - 86_400_000)
@@ -67,7 +81,6 @@ export async function buildStatus(env: Env, now = Date.now()): Promise<StatusPay
     activeMaintenanceIds(db, now),
     listMaintenance(db, now),
   ])
-  const updates = await updatesFor(db, incidents.results.map((incident) => incident.id))
 
   const group = <T extends { monitor_id?: number }>(rows: T[]) => {
     const map = new Map<number, T[]>()
@@ -114,25 +127,13 @@ export async function buildStatus(env: Env, now = Date.now()): Promise<StatusPay
     }
   })
 
-  const publicIncidents: PublicIncident[] = incidents.results.map((i) => ({
-    id: i.id,
-    monitorId: i.monitor_id,
-    monitorName: i.monitor_name,
-    severity: i.severity,
-    startedAt: i.started_at,
-    endedAt: i.ended_at,
-    durationMs: (i.ended_at ?? now) - i.started_at,
-    cause: i.cause,
-    updates: updates.get(i.id) ?? [],
-  }))
-
   const detected = overallState(monitors.filter((m) => !m.paused).map((m) => m.state))
   return {
     generatedAt: now,
     timezone: tz,
     overall: planned.size && (detected === 'operational' || detected === 'unknown') ? 'maintenance' : detected,
     monitors: publicMonitors,
-    incidents: publicIncidents,
+    incidents,
     maintenance,
   }
 }
