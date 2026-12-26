@@ -211,3 +211,7 @@ To add another alert channel (Slack, email, …), implement `AlertChannel` in `w
 ---
 
 Made by [Baniamin Shams](https://baniamin.com).
+
+## Licence
+
+The code is open source under the [MIT licence](LICENSE).
